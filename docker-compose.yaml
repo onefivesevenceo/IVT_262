@@ -1,4 +1,15 @@
 services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://capitaltracker:capitaltracker@db:5432/capitaltracker
+    volumes:
+      - capitaltracker_auth:/var/lib/capitaltracker
+    depends_on:
+      db:
+        condition: service_healthy
   db:
     image: postgres:15
     environment:
@@ -17,3 +28,4 @@ services:
 
 volumes:
   capitaltracker_pgdata:
+  capitaltracker_auth:

@@ -1,0 +1,89 @@
+<section id="history" hidden>
+<h2>Журнал операций</h2>
+<form id="filters">
+<label>С даты<input name="date_from" type="date"></label>
+<label>По дату<input name="date_to" type="date"></label>
+<label>Счёт по ID<input type="number" min="1" name="account_id" list="accounts-list"></label>
+<datalist id="accounts-list">{% for a in summary.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</datalist>
+<label>Категория<select name="category_id"><option value="">Все категории</option>{% for c in summary.categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+<label>Тип операции<select name="tx_type"><option value="">Все типы</option><option value="INCOME">Доход</option><option value="EXPENSE">Расход</option><option value="TRANSFER">Перевод</option></select></label>
+<button>Показать журнал</button>
+</form>
+<div id="selection" hidden><a id="download">Скачать показанные операции в CSV</a><ul id="rows"></ul></div>
+</section>
+<section id="budget" hidden>
+<h2>Месячный бюджет</h2>
+<form data-method="PUT" data-path="budget" id="budget-form">
+<label>Расходная категория<select name="category_id">{% for c in summary.categories if c.direction.value == 'EXPENSE' %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+<label>Месяц<input type="number" name="month" min="1" max="12" required></label>
+<label>Год<input type="number" name="year" min="1970" max="2100" required></label>
+<label>Лимит в рублях<input name="limit_amount" required></label>
+<button>Сохранить лимит</button><button type="button" id="check-budget">Проверить статус</button>
+</form><p id="budget-status" role="status"></p>
+</section>
+<script>
+const budgetForm = document.querySelector('#budget-form');
+const now = new Date();
+budgetForm.elements.month.value = now.getMonth() + 1;
+budgetForm.elements.year.value = now.getFullYear();
+function parameters(form) {
+  return new URLSearchParams([...new FormData(form)].filter(([,v]) => v !== ''));
+}
+async function requestData(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const {detail} = await response.json();
+    throw new Error(Array.isArray(detail) ? detail.map(e => e.msg).join(', ') : detail);
+  }
+  return response.status === 204 ? null : response.json();
+}
+document.querySelector('#check-budget').onclick = async () => {
+  const query = parameters(budgetForm);
+  query.delete('limit_amount');
+  const status = document.querySelector('#budget-status');
+  try {
+    const result = await requestData('/api/v1/budget?' + query);
+    status.textContent = 'Потрачено ' + result.spent + ' ₽ (' + Number(result.percent).toFixed(1) + '%) · ' + result.indicator;
+  } catch (error) {status.textContent = error.message;}
+};
+const filters = document.querySelector('#filters');
+const selection = document.querySelector('#selection');
+const rows = document.querySelector('#rows');
+const kinds = {INCOME:'Доход', EXPENSE:'Расход', TRANSFER:'Перевод'};
+let generation = 0;
+filters.oninput = () => {generation++; selection.hidden = true;};
+async function loadHistory() {
+  const version = ++generation;
+  const query = parameters(filters).toString();
+  selection.hidden = true;
+  try {
+    const historyRows = await requestData('/api/v1/transactions/?' + query);
+    if (version !== generation) return;
+    rows.replaceChildren();
+    for (const tx of historyRows) {
+      const row = document.createElement('li');
+      const target = tx.to_account_id ? ' → № ' + tx.to_account_id : '';
+      row.textContent = '№ ' + tx.id + ' · ' + tx.timestamp.slice(0,16).replace('T',' ') + ' · ' + kinds[tx.transaction_type] + ' · счёт № ' + tx.account_id + target + ' · ' + tx.amount + ' ₽';
+      const cancel = document.createElement('button');
+      cancel.textContent = 'Отменить';
+      cancel.onclick = async () => {
+        if (!confirm('Отменить операцию № ' + tx.id + ' и восстановить остаток?')) return;
+        cancel.disabled = true;
+        try {
+          await requestData('/api/v1/transactions/' + tx.id + '?' + query, {method:'DELETE'});
+          location.reload();
+        } catch (error) {document.querySelector('#error').textContent = error.message; cancel.disabled = false;}
+      };
+      row.append(cancel);
+      rows.append(row);
+    }
+    if (!historyRows.length) rows.textContent = 'По выбранным условиям операций нет.';
+    document.querySelector('#download').href = '/api/v1/transactions/export?' + query;
+    selection.hidden = false;
+  } catch (error) {
+    if (version === generation) document.querySelector('#error').textContent = error.message;
+  }
+}
+filters.onsubmit = event => {event.preventDefault(); loadHistory();};
+loadHistory();
+</script>

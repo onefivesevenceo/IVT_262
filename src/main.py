@@ -1,8 +1,10 @@
 """Сборка приложения с SQLAlchemy и одной транзакцией на команду CLI."""
 
+import sys
 from datetime import datetime
 from decimal import InvalidOperation
 
+import uvicorn
 from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -81,7 +83,10 @@ def run_application() -> None:
 
 
 def main() -> None:
-    """Запускает CLI после отдельно выполненных миграций Alembic."""
+    """Запускает веб-сервер или консольный интерфейс."""
+    if sys.argv[1:] == ["--web"]:
+        uvicorn.run("src.web.app:app", host="0.0.0.0", port=8000)
+        return
     try:
         run_application()
     except (KeyboardInterrupt, EOFError):

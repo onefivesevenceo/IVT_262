@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CapitalTracker · Личный кабинет</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:920px;padding:32px 20px 72px;background:#f4f4f6;color:#202126;font:16px/1.5 system-ui,sans-serif}
+header,li,nav{display:flex;align-items:center;gap:12px}
+header,li{justify-content:space-between}
+h1{font-size:clamp(22px,4vw,36px);letter-spacing:-.06em;display:flex;align-items:center;gap:10px}
+.mark{background:#ffda33;color:#222;border-radius:12px;padding:6px 12px;font-weight:900;letter-spacing:-.12em;transform:rotate(-6deg)}
+section{padding:clamp(18px,4vw,36px);background:white;border-radius:24px;margin:16px 0;box-shadow:0 6px 26px #19182008}
+section:not([hidden]){animation:appear .24s ease-out}
+@keyframes appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){section:not([hidden]){animation:none}}
+form,label{display:grid;gap:8px}form{max-width:440px;gap:16px}
+input,select,button{font:inherit;border:0;border-radius:12px;padding:12px 15px}
+input,select{background:#f2f3f5;width:100%}button{background:#ffda33;color:#202126;cursor:pointer;font-weight:650}
+nav{flex-wrap:wrap}nav button,header button{background:#e5e6e9}
+nav button[aria-pressed=true]{background:#27282d;color:white}
+button:hover{filter:brightness(.96)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #536cb2}
+h2{font-size:20px;margin-top:0}strong{display:block;font-size:clamp(34px,8vw,64px);letter-spacing:-.06em;margin-bottom:24px}
+ul{padding:0}li{padding:12px 0;border-bottom:1px solid #eee}
+#error{color:#822b24}#error:empty{display:none}.demo{margin-top:20px}.demo button{background:#26272b;color:white}
+</style>
+<header><h1><span class="mark" aria-hidden="true">ct</span>CapitalTracker</h1>{% if summary %}<form data-path="logout"><button>Выйти</button></form>{% endif %}</header>
+<p id="error" role="alert"></p>
+{% set tabs = [('overview','Счета'),('operation','Операция'),('history','Журнал'),('budget','Бюджет')] if summary else [('login','Вход'),('register','Регистрация')] %}
+<nav aria-label="Разделы">{% for key,label in tabs %}<button type="button" data-tab="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</nav>
+{% if summary %}
+<section id="overview"><h2>Общий остаток</h2><strong>{{ summary.total }} ₽</strong>
+<h2>Счета</h2><ul>{% for a in summary.accounts %}<li><span>№ {{ a.id }} · {{ a.name }} · {{ a.account_type.value }}</span><b>{{ a.balance }} ₽</b><form data-path="accounts/{{ a.id }}/archive" data-confirm="Архивировать этот счёт?"><button>В архив</button></form></li>{% endfor %}</ul>
+<form data-path="accounts"><label>Название счета<input name="name" required></label><label>Тип счёта<select name="account_type">{% for value,title in [('DEBIT','Дебетовый'),('CREDIT','Кредитный'),('CASH','Наличные'),('SAVINGS','Накопительный')] %}<option value="{{ value }}">{{ title }}</option>{% endfor %}</select></label><label>Начальный остаток<input name="initial_balance" value="0" required></label><button>Добавить счёт</button></form></section>
+<section id="operation" hidden>{% if summary.accounts %}<h2>Новая операция</h2><form data-path="transactions/"><label>Счёт<select name="account_id">{% for a in summary.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>
+<label>Категория<select name="category_id">{% for c in summary.categories %}<option value="{{ c.id }}" data-kind="{{ c.direction.value }}">{{ c.name }} · {{ 'расход' if c.direction.value == 'EXPENSE' else 'доход' }}</option>{% endfor %}</select></label><label>Сумма в рублях<input name="amount" required></label><button>Записать операцию</button></form>
+<h2>Перевод</h2>{% if summary.accounts|length >= 2 %}<form data-path="transfers">
+{% for field,title in [('from_account_id','Со счёта'),('to_account_id','На счёт')] %}
+<label>{{ title }}<select name="{{ field }}">{% for a in summary.accounts %}<option value="{{ a.id }}" {% if field=='to_account_id' and loop.index==2 %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></label>
+{% endfor %}<label>Сумма в рублях<input name="amount" required></label><button>Перевести</button></form>
+{% else %}<p>Для перевода добавьте второй активный счёт.</p>{% endif %}
+{% else %}<p>Чтобы записать операцию, добавьте счёт во вкладке «Счета».</p>{% endif %}</section>
+{% include "ledger.html" %}
+
+{% else %}
+{% for path,title in [('login','Вход'),('register','Регистрация')] %}
+<section id="{{ path }}" {% if not loop.first %}hidden{% endif %}><h2>{{ title }}</h2><form data-path="{{ path }}">{% if path == 'register' %}<label>Имя<input name="username" required></label>{% endif %}<label>Email<input type="email" name="email" autocomplete="username" required></label><label>Пароль<input type="password" autocomplete="{{ 'current-password' if path == 'login' else 'new-password' }}" minlength="8" name="password" required></label><button>{{ 'Войти' if path == 'login' else 'Создать профиль' }}</button></form>{% if path == 'login' %}<form class="demo" data-path="demo"><button>Открыть демо-кабинет</button></form>{% endif %}</section>
+{% endfor %}{% endif %}
+<script>
+const tabs = document.querySelectorAll('[data-tab]');
+function showTab(key) {
+  if (![...tabs].some(tab => tab.dataset.tab === key)) return;
+  for (const tab of tabs) {
+    const active = tab.dataset.tab === key;
+    document.getElementById(tab.dataset.tab).hidden = !active;
+    tab.setAttribute('aria-pressed', String(active));
+  }
+}
+for (const tab of tabs) tab.onclick = () => {
+  history.replaceState(null, '', '#' + tab.dataset.tab);
+  showTab(tab.dataset.tab);
+  document.querySelector('#error').textContent = '';
+};
+showTab(location.hash.slice(1));
+for (const form of document.querySelectorAll('form[data-path]')) form.onsubmit = async event => {
+  event.preventDefault();
+  if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  const data = Object.fromEntries(new FormData(form));
+  if (form.dataset.path === 'transactions/') data.tx_type = form.elements.category_id.selectedOptions[0].dataset.kind;
+  const error = document.querySelector('#error');
+  try {
+    const response = await fetch('/api/v1/'+form.dataset.path,{method:form.dataset.method || 'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    if (!response.ok) {
+      const {detail} = await response.json();
+      error.textContent = Array.isArray(detail) ? detail.map(e=>e.loc.at(-1)+' — '+e.msg).join(', ') : detail;
+    } else if (form.dataset.path === 'register') {
+      form.reset(); document.querySelector('[data-tab=login]').click(); error.textContent='Профиль создан. Введите email и пароль для входа.';
+    } else if (form.dataset.path === 'budget') {
+      document.querySelector('#budget-status').textContent = 'Лимит сохранён.';
+    } else location.reload();
+  } catch {error.textContent='Не удалось связаться с сервером.'}
+  finally {button.disabled=false;}
+};
+</script></html>
