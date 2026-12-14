@@ -1406,3 +1406,21 @@ def test_export_replaces_existing_csv(
     assert row.split(";")[0] == str(tx.id)
     assert row.endswith(";12.34")
     assert list(tmp_path.iterdir()) == [csv_path]
+
+
+def test_category_upgrade(
+    session: Session, records: tuple[int, int, int, int, int]
+) -> None:
+    """Дополняет старый профиль без дубликатов, сохраняя исходные ID."""
+    owner, _, _, expense, income = records
+    config = Config("alembic.ini")
+    config.attributes["connection"] = session.connection()
+    for _ in range(2):
+        command.downgrade(config, "9ea22d7a56ab")
+        command.upgrade(config, "head")
+    rows = list(
+        session.scalars(select(CategoryORM).where(CategoryORM.user_id == owner))
+    )
+    assert len(rows) == 20
+    assert {row.id for row in rows} >= {expense, income}
+    assert len({(row.name, row.direction) for row in rows}) == 20

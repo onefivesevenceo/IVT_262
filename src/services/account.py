@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from src.models.account import Account, AccountType
 from src.repositories.account import AccountRepository
+from src.services.errors import ResourceNotFoundError
 from src.services.money import validate_money
 
 
@@ -49,7 +50,9 @@ class AccountService:
     def archive_account(self, account_id: int, user_id: int) -> None:
         """Архивирует счет с валидацией принадлежности владельцу."""
         account = self._repo.get_by_id(account_id)
-        if not account or account.user_id != user_id:
+        if account is None:
+            raise ResourceNotFoundError("Счёт не найден.")
+        if account.user_id != user_id:
             msg = "Счет не найден или доступ запрещен."
             raise PermissionError(msg)
         self._repo.archive(account_id)

@@ -1,6 +1,33 @@
 from src.models.category import Category, CategoryDirection
 from src.repositories.category import CategoryRepository
 
+WEB_CATEGORIES = {
+    CategoryDirection.EXPENSE: (
+        "Продукты",
+        "Кафе",
+        "Транспорт",
+        "Жильё и ЖКХ",
+        "Связь и интернет",
+        "Здоровье",
+        "Одежда",
+        "Для дома",
+        "Образование",
+        "Спорт",
+        "Развлечения",
+        "Путешествия",
+        "Подарки",
+        "Другие расходы",
+    ),
+    CategoryDirection.INCOME: (
+        "Зарплата",
+        "Подработка",
+        "Стипендия",
+        "Премия",
+        "Проценты по вкладам",
+        "Другие доходы",
+    ),
+}
+
 
 class CategoryService:
     """Сервис управления категориями доходов и расходов."""
@@ -16,6 +43,16 @@ class CategoryService:
             self._repo.add(Category(0, user_id, "Продукты", CategoryDirection.EXPENSE))
             self._repo.add(Category(0, user_id, "Кафе", CategoryDirection.EXPENSE))
             self._repo.add(Category(0, user_id, "Зарплата", CategoryDirection.INCOME))
+
+    def seed_web_defaults(self, user_id: int) -> None:
+        """Добавляет недостающие категории личного кабинета без смены ID."""
+        existing = {
+            (c.direction, c.name.casefold()) for c in self.get_user_categories(user_id)
+        }
+        for direction, names in WEB_CATEGORIES.items():
+            for name in names:
+                if (direction, name.casefold()) not in existing:
+                    self._repo.add(Category(0, user_id, name, direction))
 
     def get_user_categories(self, user_id: int) -> list[Category]:
         """Возвращает все доступные категории пользователя."""

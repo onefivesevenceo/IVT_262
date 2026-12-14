@@ -14,11 +14,16 @@ class AuthService:
     users: UserRepository
     categories: CategoryService
 
+    def lock_profile(self, user_id: int) -> None:
+        """Исключает параллельную запись и работу с удалённым профилем."""
+        if not self.users.lock_for_write(user_id):
+            raise PermissionError("Профиль недоступен. Войдите заново.")
+
     def register(self, name: str, email: str, password: str) -> User:
         """Сохраняет хеш с солью и создает категории нового владельца."""
         hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
         user = self.users.add(name.strip(), email.lower(), hashed)
-        self.categories.seed_defaults(user.id)
+        self.categories.seed_web_defaults(user.id)
         return user
 
     def login(self, email: str, password: str) -> User | None:

@@ -129,3 +129,36 @@ def test_web_financial_commands(session: Session) -> None:
             assert "Скачать показанные операции" in client.get("/").text
     finally:
         app.dependency_overrides.pop(get_session)
+
+
+def test_account_and_category_choices(session: Session) -> None:
+    """Сверяет выбор счёта, группировку категорий и состав бюджета."""
+
+    def database() -> Session:
+        """Подключает тестовую транзакцию."""
+        return session
+
+    app.dependency_overrides[get_session] = database
+    try:
+        with TestClient(app) as client:
+            client.post("/api/v1/demo").raise_for_status()
+            dashboard = client.get("/api/v1/dashboard").json()
+            account_id = dashboard["accounts"][0]["id"]
+            page = client.get("/").text
+            assert f'type="hidden" name="account_id" value="{account_id}"' in page
+            assert '<select name="account_id">' not in page
+            assert page.count('<optgroup label="Расходы">') == 2
+            assert page.count('<optgroup label="Доходы">') == 2
+            budget = page.split('id="budget-form"', 1)[1].split("</select>", 1)[0]
+            assert budget.count("<option") == 14
+            assert "Транспорт" in budget and "Стипендия" not in budget
+            assert len(dashboard["categories"]) == 20
+            client.post("/api/v1/accounts", json={"name": "Резерв"}).raise_for_status()
+            page = client.get("/").text
+            choices = page.split('<select name="account_id">', 1)[1].split(
+                "</select>", 1
+            )[0]
+            assert "Резерв" in choices and "На каждый день" in choices
+            assert "24550.00 ₽" in choices
+    finally:
+        del app.dependency_overrides[get_session]

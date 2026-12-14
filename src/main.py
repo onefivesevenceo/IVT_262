@@ -1,43 +1,30 @@
 """Сборка приложения с SQLAlchemy и одной транзакцией на команду CLI."""
 
 import sys
-from datetime import datetime
 from decimal import InvalidOperation
 
 import uvicorn
-from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from src.assembly import build_finance
 from src.cli.terminal_interface import TerminalInterface
-from src.database.mappers import UserMapper
-from src.database.models import UserORM
 from src.database.session import SessionFactory
-from src.models.user import User
-from src.repositories.account import SQLAlchemyAccountRepository
-from src.repositories.budget import SQLAlchemyBudgetRepository
 from src.repositories.category import SQLAlchemyCategoryRepository
-from src.repositories.transaction import SQLAlchemyTransactionRepository
-from src.services.account import AccountService
-from src.services.budget import BudgetService
+from src.repositories.user import SQLAlchemyUserRepository
 from src.services.category import CategoryService
-from src.services.export import ExportService
-from src.services.transaction import TransactionService
 
 
 def build_interface(session: Session, user_id: int) -> TerminalInterface:
     """Собирает сервисы поверх одной сессии текущей команды."""
-    accounts = SQLAlchemyAccountRepository(session)
-    categories = SQLAlchemyCategoryRepository(session)
-    transactions = SQLAlchemyTransactionRepository(session)
-    budgets = SQLAlchemyBudgetRepository(session)
+    finance = build_finance(session)
     return TerminalInterface(
         user_id=user_id,
-        account_service=AccountService(accounts),
-        tx_service=TransactionService(transactions, accounts, categories),
-        budget_service=BudgetService(budgets, transactions, categories),
-        category_service=CategoryService(categories),
-        export_service=ExportService(accounts, categories),
+        account_service=finance.accounts,
+        tx_service=finance.transactions,
+        budget_service=finance.budgets,
+        category_service=finance.categories,
+        export_service=finance.export,
     )
 
 
@@ -48,21 +35,11 @@ def initialize_profile() -> int:
     не является хэшем реального пароля и не допускает входа в учетную запись.
     """
     with SessionFactory.begin() as session:
-        user = session.scalar(
-            select(UserORM).where(UserORM.email == "cli@capitaltracker.local")
-        )
+        users = SQLAlchemyUserRepository(session)
+        email = "cli@capitaltracker.local"
+        user = users.by_email(email)
         if user is None:
-            user = UserMapper.to_orm(
-                User(
-                    id=0,
-                    username="CLI",
-                    email="cli@capitaltracker.local",
-                    password_hash="!disabled",
-                    created_at=datetime.now(),
-                )
-            )
-            session.add(user)
-            session.flush()
+            user = users.add("CLI", email, "!disabled")
         CategoryService(SQLAlchemyCategoryRepository(session)).seed_defaults(user.id)
         return user.id
 

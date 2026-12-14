@@ -3,9 +3,22 @@
 <form id="filters">
 <label>С даты<input name="date_from" type="date"></label>
 <label>По дату<input name="date_to" type="date"></label>
-<label>Счёт по ID<input type="number" min="1" name="account_id" list="accounts-list"></label>
-<datalist id="accounts-list">{% for a in summary.accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</datalist>
-<label>Категория<select name="category_id"><option value="">Все категории</option>{% for c in summary.categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
+<div class="account-filter">
+  <label>Счёт по ID
+    <input name="account_id" inputmode="numeric" pattern="[0-9]*[1-9][0-9]*"
+           autocomplete="off" placeholder="Все счета" role="combobox"
+           aria-autocomplete="list" aria-expanded="false" aria-controls="account-options">
+  </label>
+  <div id="accounts-list" hidden>
+    <div id="account-options" role="listbox" aria-label="Активные счета">
+      {% for a in summary.accounts %}
+      <div role="option" id="account-option-{{ a.id }}" data-id="{{ a.id }}">№ {{ a.id }} · {{ a.name }}</div>
+      {% endfor %}
+    </div>
+    <div id="no-account" role="status" hidden>Нет подходящих активных счетов. ID архивного счёта можно ввести вручную.</div>
+  </div>
+</div>
+<label>Категория<select name="category_id"><option value="">Все категории</option>{{ category_options() }}</select></label>
 <label>Тип операции<select name="tx_type"><option value="">Все типы</option><option value="INCOME">Доход</option><option value="EXPENSE">Расход</option><option value="TRANSFER">Перевод</option></select></label>
 <button>Показать журнал</button>
 </form>
@@ -15,7 +28,11 @@
 <h2>Месячный бюджет</h2>
 <form data-method="PUT" data-path="budget" id="budget-form">
 <label>Расходная категория<select name="category_id">{% for c in summary.categories if c.direction.value == 'EXPENSE' %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
-<label>Месяц<input type="number" name="month" min="1" max="12" required></label>
+<label>Месяц<select name="month">
+{% for month in ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'] %}
+<option value="{{ loop.index }}">{{ month }}</option>
+{% endfor %}
+</select></label>
 <label>Год<input type="number" name="year" min="1970" max="2100" required></label>
 <label>Лимит в рублях<input name="limit_amount" required></label>
 <button>Сохранить лимит</button><button type="button" id="check-budget">Проверить статус</button>
@@ -37,22 +54,90 @@ async function requestData(url, options) {
   }
   return response.status === 204 ? null : response.json();
 }
-document.querySelector('#check-budget').onclick = async () => {
+const statusLine = document.querySelector('#budget-status');
+let budgetVersion = 0;
+budgetForm.oninput = () => {
+  budgetVersion++;
+  statusLine.textContent = '';
+  delete statusLine.dataset.level;
+};
+async function showBudget() {
+  const version = ++budgetVersion;
   const query = parameters(budgetForm);
   query.delete('limit_amount');
-  const status = document.querySelector('#budget-status');
+  delete statusLine.dataset.level;
+  statusLine.textContent = 'Проверяем лимит…';
   try {
     const result = await requestData('/api/v1/budget?' + query);
-    status.textContent = 'Потрачено ' + result.spent + ' ₽ (' + Number(result.percent).toFixed(1) + '%) · ' + result.indicator;
-  } catch (error) {status.textContent = error.message;}
-};
+    if (version !== budgetVersion) return;
+    statusLine.dataset.level = result.indicator.split(' ')[0];
+    statusLine.textContent = 'Потрачено ' + result.spent + ' ₽ (' + Number(result.percent).toFixed(1) + '%) · ' + result.indicator;
+  } catch (error) {
+    if (version === budgetVersion) statusLine.textContent = error.message;
+  }
+}
+document.querySelector('#check-budget').onclick = showBudget;
 const filters = document.querySelector('#filters');
 const selection = document.querySelector('#selection');
 const rows = document.querySelector('#rows');
+const categoryNames = new Map(Array.from(filters.elements.category_id.options,
+  option => [option.value, option.textContent]));
 const kinds = {INCOME:'Доход', EXPENSE:'Расход', TRANSFER:'Перевод'};
 let generation = 0;
 filters.oninput = () => {generation++; selection.hidden = true;};
+const accountField = filters.elements.account_id;
+const suggestions = document.querySelector('#accounts-list');
+const accounts = [...suggestions.querySelectorAll('[role=option]')];
+let activeOption = null;
+function highlight(option) {
+  if (activeOption) activeOption.setAttribute('aria-selected', 'false');
+  activeOption = option;
+  if (option) {
+    option.setAttribute('aria-selected', 'true');
+    accountField.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({block:'nearest'});
+  } else accountField.removeAttribute('aria-activedescendant');
+}
+function toggleAccounts(open) {
+  highlight(null);
+  suggestions.hidden = !open;
+  accountField.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  for (const option of accounts) option.hidden = !option.dataset.id.startsWith(accountField.value);
+  document.querySelector('#no-account').hidden = accounts.some(option => !option.hidden);
+  suggestions.scrollTop = 0;
+}
+function chooseAccount(option) {
+  accountField.value = option.dataset.id;
+  accountField.dispatchEvent(new Event('input', {bubbles:true}));
+  toggleAccounts(false);
+}
+for (const event of ['focus','click','input']) {
+  accountField.addEventListener(event, () => toggleAccounts(true));
+}
+accountField.onblur = () => toggleAccounts(false);
+suggestions.onmousedown = event => event.preventDefault();
+suggestions.onclick = event => {
+  const option = event.target.closest('[role=option]');
+  if (option) chooseAccount(option);
+};
+accountField.onkeydown = event => {
+  if (event.key === 'Escape') toggleAccounts(false);
+  if (event.key === 'Enter' && activeOption) {
+    event.preventDefault();
+    chooseAccount(activeOption);
+  }
+  if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  if (suggestions.hidden) toggleAccounts(true);
+  const items = accounts.filter(option => !option.hidden);
+  if (!items.length) return;
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  const index = activeOption ? items.indexOf(activeOption) : step > 0 ? -1 : 0;
+  highlight(items[(index + step + items.length) % items.length]);
+};
 async function loadHistory() {
+  toggleAccounts(false);
   const version = ++generation;
   const query = parameters(filters).toString();
   selection.hidden = true;
@@ -62,8 +147,9 @@ async function loadHistory() {
     rows.replaceChildren();
     for (const tx of historyRows) {
       const row = document.createElement('li');
+      const category = tx.category_id ? ' · ' + categoryNames.get(String(tx.category_id)) : '';
       const target = tx.to_account_id ? ' → № ' + tx.to_account_id : '';
-      row.textContent = '№ ' + tx.id + ' · ' + tx.timestamp.slice(0,16).replace('T',' ') + ' · ' + kinds[tx.transaction_type] + ' · счёт № ' + tx.account_id + target + ' · ' + tx.amount + ' ₽';
+      row.textContent = '№ ' + tx.id + ' · ' + tx.timestamp.slice(0,16).replace('T',' ') + ' · ' + kinds[tx.transaction_type] + category + ' · счёт № ' + tx.account_id + target + ' · ' + tx.amount + ' ₽';
       const cancel = document.createElement('button');
       cancel.textContent = 'Отменить';
       cancel.onclick = async () => {

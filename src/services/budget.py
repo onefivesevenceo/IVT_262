@@ -6,7 +6,12 @@ from src.models.transaction import TransactionType
 from src.repositories.budget import BudgetRepository
 from src.repositories.category import CategoryRepository
 from src.repositories.transaction import TransactionRepository
+from src.services.errors import ResourceNotFoundError
 from src.services.money import validate_money
+
+
+class BudgetNotFoundError(ValueError):
+    """Для запрошенного периода нет лимита."""
 
 
 class BudgetService:
@@ -47,7 +52,9 @@ class BudgetService:
         validate_money(limit_amount, positive=True)
 
         category = self._category_repo.get_by_id(category_id)
-        if not category or category.user_id != user_id:
+        if category is None:
+            raise ResourceNotFoundError("Категория не найдена.")
+        if category.user_id != user_id:
             msg = "Категория не найдена или принадлежит другому пользователю."
             raise PermissionError(msg)
         if category.direction != CategoryDirection.EXPENSE:
@@ -71,14 +78,16 @@ class BudgetService:
         self._validate_period(month, year)
 
         category = self._category_repo.get_by_id(category_id)
-        if not category or category.user_id != user_id:
+        if category is None:
+            raise ResourceNotFoundError("Категория не найдена.")
+        if category.user_id != user_id:
             msg = "Категория не найдена или принадлежит другому пользователю."
             raise PermissionError(msg)
 
         budget = self._budget_repo.get_limit(user_id, category_id, month, year)
         if not budget:
             msg = "Бюджетный лимит на указанный период не установлен."
-            raise ValueError(msg)
+            raise BudgetNotFoundError(msg)
 
         txs = self._tx_repo.get_all_by_user(user_id)
         spent = sum(

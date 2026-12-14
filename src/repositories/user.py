@@ -20,9 +20,18 @@ class UserRepository(ABC):
     def add(self, name: str, email: str, password_hash: str) -> User:
         """Создает профиль с хешем пароля."""
 
+    @abstractmethod
+    def lock_for_write(self, user_id: int) -> bool:
+        """Блокирует профиль до конца транзакции, если он существует."""
+
 
 class SQLAlchemyUserRepository(UserRepository):
     """Доступ к профилям через общую сессию запроса."""
+
+    def lock_for_write(self, user_id: int) -> bool:
+        """Сериализует изменения остатков одного владельца."""
+        statement = select(UserORM.id).where(UserORM.id == user_id).with_for_update()
+        return self.session.scalar(statement) is not None
 
     def __init__(self, session: Session) -> None:
         """Принимает текущую сессию."""
