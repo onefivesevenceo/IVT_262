@@ -85,7 +85,11 @@ class InMemoryAccountRepository(AccountRepository):
 
 
 class SQLAlchemyAccountRepository(AccountRepository):
-    """Хранилище счетов без самостоятельной фиксации транзакций."""
+    """Адаптер Session к контракту AccountRepository.
+
+    Сервис оперирует счетами и не зависит от API SQLAlchemy. Маппер
+    преобразует строки ORM в те же датаклассы, что и хранилище в памяти.
+    """
 
     def __init__(self, session: Session) -> None:
         """Принимает общую сессию текущей прикладной операции."""

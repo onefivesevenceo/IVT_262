@@ -19,7 +19,7 @@ Compose дождется готовности PostgreSQL, Alembic примени
 | GoF Facade | В src/services/dashboard.py метод summary собирает счета, категории, остаток и историю. Страница и JSON-маршрут вызывают один метод. При изменении состава сводки меняется одна реализация. |
 | Repository, Service Layer, Unit of Work | SQLAlchemy-репозитории выполняют SQL. TransactionService проверяет владельца, сумму и направление категории. Контекст SessionFactory.begin() в get_session фиксирует баланс и журнал вместе или откатывает их при ошибке. |
 | DTO | src/dtos/requests.py задает входящие поля. src/dtos/responses.py задает доступные клиенту поля. В ответе Profile доступны ID и имя. |
-| FastAPI | В src/web/app.py Depends внедряет текущего владельца и сервисы. response_model описывает и проверяет JSON-ответ. |
+| FastAPI | После лабораторной № 7 в src/web/dependencies.py Depends внедряет текущего владельца и сервисы. response_model описывает и проверяет JSON-ответ. |
 | Jinja2 | Маршрут / передает результат фасада в src/web/templates/index.html. Формы отправляют JSON через fetch. После успешной записи страница заново читает сводку. |
 | Единый запуск | Dockerfile и docker-compose.yaml связывают проверку готовности БД, миграции и запуск приложения. Консоль предыдущей лабы запускается через uv run capital-tracker. |
 
@@ -47,3 +47,29 @@ ID владельца берет из подписанного поля sub. Ф�
 
 Интеграционный тест tests/test_web.py проверяет два профиля на отдельной
 PostgreSQL по правилам tests/conftest.py. Команда для запуска — `uv run pytest -q`.
+
+## Разбор реализации для защиты
+
+По [методичке № 5](https://gist.github.com/Tamerlan91011/7f23a6562f43a882cbc36c957249ddac)
+применение паттерна обосновывается задачей, которую он решает.
+
+* **Facade.** [DashboardFacade](../src/services/dashboard.py) даёт HTML и JSON
+  один метод `summary`. Метод `seed_demo` скрывает от обработчика порядок
+  создания счёта, выбора категории и регистрации расхода.
+* **Adapter.** [SQLAlchemyAccountRepository](../src/repositories/account.py)
+  реализует интерфейс `AccountRepository` поверх `Session`. Например,
+  `get_by_id` вызывает `Session.get` и преобразует ORM-объект через маппер.
+  Благодаря этому тот же AccountService можно проверить с InMemory.
+  Роль Repository здесь состоит в предоставлении операций над коллекцией
+  счетов, роль адаптера — в согласовании интерфейса SQLAlchemy с этим контрактом.
+* **Service Layer и Unit of Work.** При переводе зависимость `writing_owner`
+  вызывает `AuthService.lock_profile`. Репозиторий блокирует строку владельца.
+  `TransactionService.make_transfer` проверяет счета, меняет два остатка
+  и добавляет запись. [Общая сборка](../src/assembly.py) передаёт репозиториям
+  одну сессию. При исключении контекст транзакции откатывает все три изменения.
+  В CLI сессия живёт одну команду, в FastAPI один запрос.
+
+Для проверки готовности выполнить `docker compose up --build -d --wait`.
+Compose проверяет PostgreSQL и HTTP-ответ на `/openapi.json`. В браузере
+проверены демовход, остаток 24 550 ₽, сохранение лимита 500 ₽ для «Продуктов»
+в месяце деморасхода и выход. Расход 450 ₽ дал жёлтое предупреждение при 90%.

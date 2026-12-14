@@ -37,15 +37,29 @@ async function requestData(url, options) {
   }
   return response.status === 204 ? null : response.json();
 }
-document.querySelector('#check-budget').onclick = async () => {
+const statusLine = document.querySelector('#budget-status');
+let budgetVersion = 0;
+budgetForm.oninput = () => {
+  budgetVersion++;
+  statusLine.textContent = '';
+  delete statusLine.dataset.level;
+};
+async function showBudget() {
+  const version = ++budgetVersion;
   const query = parameters(budgetForm);
   query.delete('limit_amount');
-  const status = document.querySelector('#budget-status');
+  delete statusLine.dataset.level;
+  statusLine.textContent = 'Проверяем лимит…';
   try {
     const result = await requestData('/api/v1/budget?' + query);
-    status.textContent = 'Потрачено ' + result.spent + ' ₽ (' + Number(result.percent).toFixed(1) + '%) · ' + result.indicator;
-  } catch (error) {status.textContent = error.message;}
-};
+    if (version !== budgetVersion) return;
+    statusLine.dataset.level = result.indicator.split(' ')[0];
+    statusLine.textContent = 'Потрачено ' + result.spent + ' ₽ (' + Number(result.percent).toFixed(1) + '%) · ' + result.indicator;
+  } catch (error) {
+    if (version === budgetVersion) statusLine.textContent = error.message;
+  }
+}
+document.querySelector('#check-budget').onclick = showBudget;
 const filters = document.querySelector('#filters');
 const selection = document.querySelector('#selection');
 const rows = document.querySelector('#rows');

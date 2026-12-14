@@ -808,7 +808,11 @@ class InMemoryAccountRepository(AccountRepository):
 
 
 class SQLAlchemyAccountRepository(AccountRepository):
-    """Хранилище счетов без самостоятельной фиксации транзакций."""
+    """Адаптер Session к контракту AccountRepository.
+
+    Сервис оперирует счетами и не зависит от API SQLAlchemy. Маппер
+    преобразует строки ORM в те же датаклассы, что и хранилище в памяти.
+    """
 
     def __init__(self, session: Session) -> None:
         """Принимает общую сессию текущей прикладной операции."""
@@ -1224,6 +1228,7 @@ from decimal import Decimal
 
 from src.models.account import Account, AccountType
 from src.repositories.account import AccountRepository
+from src.services.errors import ResourceNotFoundError
 from src.services.money import validate_money
 
 
@@ -1271,7 +1276,9 @@ class AccountService:
     def archive_account(self, account_id: int, user_id: int) -> None:
         """Архивирует счет с валидацией принадлежности владельцу."""
         account = self._repo.get_by_id(account_id)
-        if not account or account.user_id != user_id:
+        if account is None:
+            raise ResourceNotFoundError("Счёт не найден.")
+        if account.user_id != user_id:
             msg = "Счет не найден или доступ запрещен."
             raise PermissionError(msg)
         self._repo.archive(account_id)
@@ -1333,6 +1340,7 @@ from src.models.transaction import Transaction, TransactionType
 from src.repositories.account import AccountRepository
 from src.repositories.category import CategoryRepository
 from src.repositories.transaction import TransactionRepository
+from src.services.errors import ResourceNotFoundError
 from src.services.money import validate_money
 
 
@@ -1362,7 +1370,9 @@ class TransactionService:
         validate_money(amount, positive=True)
 
         account = self._account_repo.get_by_id(account_id)
-        if not account or account.user_id != user_id:
+        if account is None:
+            raise ResourceNotFoundError("Счёт не найден.")
+        if account.user_id != user_id:
             msg = "Указанный счет не существует или принадлежит другому пользователю."
             raise PermissionError(msg)
 
@@ -1375,7 +1385,9 @@ class TransactionService:
             raise ValueError(msg)
 
         category = self._category_repo.get_by_id(category_id)
-        if not category or category.user_id != user_id:
+        if category is None:
+            raise ResourceNotFoundError("Категория не найдена.")
+        if category.user_id != user_id:
             msg = "Категория не найдена или принадлежит другому пользователю."
             raise PermissionError(msg)
 
@@ -1431,11 +1443,15 @@ class TransactionService:
         source = self._account_repo.get_by_id(from_account_id)
         target = self._account_repo.get_by_id(to_account_id)
 
-        if not source or source.user_id != user_id:
+        if source is None:
+            raise ResourceNotFoundError("Исходный счёт не найден.")
+        if source.user_id != user_id:
             msg = "Исходный счет не найден."
             raise PermissionError(msg)
 
-        if not target or target.user_id != user_id:
+        if target is None:
+            raise ResourceNotFoundError("Целевой счёт не найден.")
+        if target.user_id != user_id:
             msg = "Целевой счет не найден."
             raise PermissionError(msg)
 
@@ -1506,14 +1522,18 @@ class TransactionService:
 
         if account_id is not None:
             account = self._account_repo.get_by_id(account_id)
-            if not account or account.user_id != user_id:
+            if account is None:
+                raise ResourceNotFoundError("Счёт не найден.")
+            if account.user_id != user_id:
                 raise PermissionError(
                     "Счет не найден или принадлежит другому пользователю."
                 )
 
         if category_id is not None:
             category = self._category_repo.get_by_id(category_id)
-            if not category or category.user_id != user_id:
+            if category is None:
+                raise ResourceNotFoundError("Категория не найдена.")
+            if category.user_id != user_id:
                 raise PermissionError(
                     "Категория не найдена или принадлежит другому пользователю."
                 )
@@ -1625,7 +1645,12 @@ from src.models.transaction import TransactionType
 from src.repositories.budget import BudgetRepository
 from src.repositories.category import CategoryRepository
 from src.repositories.transaction import TransactionRepository
+from src.services.errors import ResourceNotFoundError
 from src.services.money import validate_money
+
+
+class BudgetNotFoundError(ValueError):
+    """Для запрошенного периода нет лимита."""
 
 
 class BudgetService:
@@ -1666,7 +1691,9 @@ class BudgetService:
         validate_money(limit_amount, positive=True)
 
         category = self._category_repo.get_by_id(category_id)
-        if not category or category.user_id != user_id:
+        if category is None:
+            raise ResourceNotFoundError("Категория не найдена.")
+        if category.user_id != user_id:
             msg = "Категория не найдена или принадлежит другому пользователю."
             raise PermissionError(msg)
         if category.direction != CategoryDirection.EXPENSE:
@@ -1690,14 +1717,16 @@ class BudgetService:
         self._validate_period(month, year)
 
         category = self._category_repo.get_by_id(category_id)
-        if not category or category.user_id != user_id:
+        if category is None:
+            raise ResourceNotFoundError("Категория не найдена.")
+        if category.user_id != user_id:
             msg = "Категория не найдена или принадлежит другому пользователю."
             raise PermissionError(msg)
 
         budget = self._budget_repo.get_limit(user_id, category_id, month, year)
         if not budget:
             msg = "Бюджетный лимит на указанный период не установлен."
-            raise ValueError(msg)
+            raise BudgetNotFoundError(msg)
 
         txs = self._tx_repo.get_all_by_user(user_id)
         spent = sum(
@@ -2144,42 +2173,31 @@ class TerminalInterface:
 ```python
 """Сборка приложения с SQLAlchemy и одной транзакцией на команду CLI."""
 
-from datetime import datetime
+import sys
 from decimal import InvalidOperation
 
-from sqlalchemy import select
+import uvicorn
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from src.assembly import build_finance
 from src.cli.terminal_interface import TerminalInterface
-from src.database.mappers import UserMapper
-from src.database.models import UserORM
 from src.database.session import SessionFactory
-from src.models.user import User
-from src.repositories.account import SQLAlchemyAccountRepository
-from src.repositories.budget import SQLAlchemyBudgetRepository
 from src.repositories.category import SQLAlchemyCategoryRepository
-from src.repositories.transaction import SQLAlchemyTransactionRepository
-from src.services.account import AccountService
-from src.services.budget import BudgetService
+from src.repositories.user import SQLAlchemyUserRepository
 from src.services.category import CategoryService
-from src.services.export import ExportService
-from src.services.transaction import TransactionService
 
 
 def build_interface(session: Session, user_id: int) -> TerminalInterface:
     """Собирает сервисы поверх одной сессии текущей команды."""
-    accounts = SQLAlchemyAccountRepository(session)
-    categories = SQLAlchemyCategoryRepository(session)
-    transactions = SQLAlchemyTransactionRepository(session)
-    budgets = SQLAlchemyBudgetRepository(session)
+    finance = build_finance(session)
     return TerminalInterface(
         user_id=user_id,
-        account_service=AccountService(accounts),
-        tx_service=TransactionService(transactions, accounts, categories),
-        budget_service=BudgetService(budgets, transactions, categories),
-        category_service=CategoryService(categories),
-        export_service=ExportService(accounts, categories),
+        account_service=finance.accounts,
+        tx_service=finance.transactions,
+        budget_service=finance.budgets,
+        category_service=finance.categories,
+        export_service=finance.export,
     )
 
 
@@ -2190,21 +2208,11 @@ def initialize_profile() -> int:
     не является хэшем реального пароля и не допускает входа в учетную запись.
     """
     with SessionFactory.begin() as session:
-        user = session.scalar(
-            select(UserORM).where(UserORM.email == "cli@capitaltracker.local")
-        )
+        users = SQLAlchemyUserRepository(session)
+        email = "cli@capitaltracker.local"
+        user = users.by_email(email)
         if user is None:
-            user = UserMapper.to_orm(
-                User(
-                    id=0,
-                    username="CLI",
-                    email="cli@capitaltracker.local",
-                    password_hash="!disabled",
-                    created_at=datetime.now(),
-                )
-            )
-            session.add(user)
-            session.flush()
+            user = users.add("CLI", email, "!disabled")
         CategoryService(SQLAlchemyCategoryRepository(session)).seed_defaults(user.id)
         return user.id
 
@@ -2225,7 +2233,10 @@ def run_application() -> None:
 
 
 def main() -> None:
-    """Запускает CLI после отдельно выполненных миграций Alembic."""
+    """Запускает веб-сервер или консольный интерфейс."""
+    if sys.argv[1:] == ["--web"]:
+        uvicorn.run("src.web.app:app", host="0.0.0.0", port=8000)
+        return
     try:
         run_application()
     except (KeyboardInterrupt, EOFError):

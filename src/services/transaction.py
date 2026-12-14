@@ -6,6 +6,7 @@ from src.models.transaction import Transaction, TransactionType
 from src.repositories.account import AccountRepository
 from src.repositories.category import CategoryRepository
 from src.repositories.transaction import TransactionRepository
+from src.services.errors import ResourceNotFoundError
 from src.services.money import validate_money
 
 
@@ -35,7 +36,9 @@ class TransactionService:
         validate_money(amount, positive=True)
 
         account = self._account_repo.get_by_id(account_id)
-        if not account or account.user_id != user_id:
+        if account is None:
+            raise ResourceNotFoundError("Счёт не найден.")
+        if account.user_id != user_id:
             msg = "Указанный счет не существует или принадлежит другому пользователю."
             raise PermissionError(msg)
 
@@ -48,7 +51,9 @@ class TransactionService:
             raise ValueError(msg)
 
         category = self._category_repo.get_by_id(category_id)
-        if not category or category.user_id != user_id:
+        if category is None:
+            raise ResourceNotFoundError("Категория не найдена.")
+        if category.user_id != user_id:
             msg = "Категория не найдена или принадлежит другому пользователю."
             raise PermissionError(msg)
 
@@ -104,11 +109,15 @@ class TransactionService:
         source = self._account_repo.get_by_id(from_account_id)
         target = self._account_repo.get_by_id(to_account_id)
 
-        if not source or source.user_id != user_id:
+        if source is None:
+            raise ResourceNotFoundError("Исходный счёт не найден.")
+        if source.user_id != user_id:
             msg = "Исходный счет не найден."
             raise PermissionError(msg)
 
-        if not target or target.user_id != user_id:
+        if target is None:
+            raise ResourceNotFoundError("Целевой счёт не найден.")
+        if target.user_id != user_id:
             msg = "Целевой счет не найден."
             raise PermissionError(msg)
 
@@ -179,14 +188,18 @@ class TransactionService:
 
         if account_id is not None:
             account = self._account_repo.get_by_id(account_id)
-            if not account or account.user_id != user_id:
+            if account is None:
+                raise ResourceNotFoundError("Счёт не найден.")
+            if account.user_id != user_id:
                 raise PermissionError(
                     "Счет не найден или принадлежит другому пользователю."
                 )
 
         if category_id is not None:
             category = self._category_repo.get_by_id(category_id)
-            if not category or category.user_id != user_id:
+            if category is None:
+                raise ResourceNotFoundError("Категория не найдена.")
+            if category.user_id != user_id:
                 raise PermissionError(
                     "Категория не найдена или принадлежит другому пользователю."
                 )
