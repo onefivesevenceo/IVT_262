@@ -23,7 +23,7 @@ class AuthService:
         """Сохраняет хеш с солью и создает категории нового владельца."""
         hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
         user = self.users.add(name.strip(), email.lower(), hashed)
-        self.categories.seed_defaults(user.id)
+        self.categories.seed_web_defaults(user.id)
         return user
 
     def login(self, email: str, password: str) -> User | None:

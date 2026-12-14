@@ -1290,6 +1290,33 @@ class AccountService:
 from src.models.category import Category, CategoryDirection
 from src.repositories.category import CategoryRepository
 
+WEB_CATEGORIES = {
+    CategoryDirection.EXPENSE: (
+        "Продукты",
+        "Кафе",
+        "Транспорт",
+        "Жильё и ЖКХ",
+        "Связь и интернет",
+        "Здоровье",
+        "Одежда",
+        "Для дома",
+        "Образование",
+        "Спорт",
+        "Развлечения",
+        "Путешествия",
+        "Подарки",
+        "Другие расходы",
+    ),
+    CategoryDirection.INCOME: (
+        "Зарплата",
+        "Подработка",
+        "Стипендия",
+        "Премия",
+        "Проценты по вкладам",
+        "Другие доходы",
+    ),
+}
+
 
 class CategoryService:
     """Сервис управления категориями доходов и расходов."""
@@ -1305,6 +1332,16 @@ class CategoryService:
             self._repo.add(Category(0, user_id, "Продукты", CategoryDirection.EXPENSE))
             self._repo.add(Category(0, user_id, "Кафе", CategoryDirection.EXPENSE))
             self._repo.add(Category(0, user_id, "Зарплата", CategoryDirection.INCOME))
+
+    def seed_web_defaults(self, user_id: int) -> None:
+        """Добавляет недостающие категории личного кабинета без смены ID."""
+        existing = {
+            (c.direction, c.name.casefold()) for c in self.get_user_categories(user_id)
+        }
+        for direction, names in WEB_CATEGORIES.items():
+            for name in names:
+                if (direction, name.casefold()) not in existing:
+                    self._repo.add(Category(0, user_id, name, direction))
 
     def get_user_categories(self, user_id: int) -> list[Category]:
         """Возвращает все доступные категории пользователя."""
@@ -2824,3 +2861,70 @@ docker compose exec -T db psql -U capitaltracker -d capitaltracker -c '\d+ trans
 ---
 
 *Авторы отчета: студенты гр. ИВТ-262 ВолгГТУ Павловский И. Ю., Ларченко И. М. (2026 г.)*
+
+## Дополнение к разделу 4.7. Категории веб-кабинета
+
+После исходной ревизии 9ea22d7a56ab добавлена миграция данных ca72b540a101.
+Она дополняет категории каждого веб-профиля по названию и направлению.
+Идентификаторы прежних категорий, операции и лимиты сохраняются. Схема
+таблиц не меняется. При откате категории остаются у владельцев, поскольку
+удаление могло бы нарушить связи с финансовой историей. Повторный upgrade
+проверен в test_category_upgrade. После обновления alembic current показал
+`ca72b540a101 (head)`, alembic check не обнаружил изменений схемы.
+
+#### `migrations/versions/ca72b540a101_expand_web_categories.py`
+
+```python
+"""Дополняет справочники существующих веб-профилей."""
+
+from alembic import op
+
+revision = "ca72b540a101"
+down_revision = "9ea22d7a56ab"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    """Добавляет недостающие пары названия и направления для каждого владельца."""
+    op.execute(
+        """
+        INSERT INTO categories (user_id, name, direction)
+        SELECT u.id, preset.name, preset.direction
+        FROM users AS u
+        CROSS JOIN (
+            VALUES
+                ('Продукты', 'EXPENSE'),
+                ('Кафе', 'EXPENSE'),
+                ('Транспорт', 'EXPENSE'),
+                ('Жильё и ЖКХ', 'EXPENSE'),
+                ('Связь и интернет', 'EXPENSE'),
+                ('Здоровье', 'EXPENSE'),
+                ('Одежда', 'EXPENSE'),
+                ('Для дома', 'EXPENSE'),
+                ('Образование', 'EXPENSE'),
+                ('Спорт', 'EXPENSE'),
+                ('Развлечения', 'EXPENSE'),
+                ('Путешествия', 'EXPENSE'),
+                ('Подарки', 'EXPENSE'),
+                ('Другие расходы', 'EXPENSE'),
+                ('Зарплата', 'INCOME'),
+                ('Подработка', 'INCOME'),
+                ('Стипендия', 'INCOME'),
+                ('Премия', 'INCOME'),
+                ('Проценты по вкладам', 'INCOME'),
+                ('Другие доходы', 'INCOME')
+        ) AS preset(name, direction)
+        WHERE u.email <> 'cli@capitaltracker.local'
+          AND NOT EXISTS (
+              SELECT 1 FROM categories AS c
+              WHERE c.user_id = u.id AND c.direction = preset.direction
+                AND lower(c.name) = lower(preset.name)
+          )
+        """
+    )
+
+
+def downgrade() -> None:
+    """Сохраняет категории, поскольку они могут участвовать в истории и лимитах."""
+```

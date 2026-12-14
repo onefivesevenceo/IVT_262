@@ -19,7 +19,7 @@ router = APIRouter(tags=["Авторизация"])
     response_model=Profile,
     status_code=201,
     summary="Зарегистрироваться",
-    description="Создаёт профиль и три категории. Для входа используйте login.",
+    description="Создаёт профиль с 14 категориями расходов и 6 категориями доходов.",
     responses=responses(201, "Профиль создан", 400, 409, 422, 503),
 )
 def register(data: Registration, auth: Auth) -> Profile:

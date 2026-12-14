@@ -44,6 +44,13 @@
 | 7 | Обработчики возвращают JSON с единственным строковым полем detail. | [Обработчики](../src/web/errors.py) |
 | 8 | Параметр responses перечисляет успех и ожидаемые ошибки отдельно для каждой операции. | Таблица ниже |
 
+## Категории в API
+
+Регистрация и демовход создают 14 расходных и 6 доходных категорий.
+В `GET /api/v1/dashboard` клиент получает их в массиве `categories`.
+Для операции передаётся идентификатор категории владельца, для бюджета
+допустимы только категории с направлением `EXPENSE`.
+
 ## Контракт ответов
 
 Пути API в таблице указаны относительно `/api/v1`. Главная страница
@@ -90,9 +97,9 @@
 | Команда | Результат |
 |---|---|
 | `uv run ruff check src migrations tests` | Замечаний нет |
-| `uv run ruff format --check src migrations tests` | 54 файла отформатированы |
-| `uv run mypy src migrations tests` | 54 файла без ошибок |
-| `uv run pytest -q --tb=short` | 120 тестов прошли, одно предупреждение |
+| `uv run ruff format --check src migrations tests` | 55 файлов отформатированы |
+| `uv run mypy src migrations tests` | 55 файлов без ошибок |
+| `uv run pytest -q --tb=short` | 122 теста прошли, одно предупреждение |
 | `uv build` | Собраны исходный архив и wheel |
 
 Starlette предупреждает о будущем прекращении поддержки httpx в TestClient.
@@ -668,7 +675,7 @@ router = APIRouter(tags=["Авторизация"])
     response_model=Profile,
     status_code=201,
     summary="Зарегистрироваться",
-    description="Создаёт профиль и три категории. Для входа используйте login.",
+    description="Создаёт профиль с 14 категориями расходов и 6 категориями доходов.",
     responses=responses(201, "Профиль создан", 400, 409, 422, 503),
 )
 def register(data: Registration, auth: Auth) -> Profile:
